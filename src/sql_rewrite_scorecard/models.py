@@ -74,6 +74,7 @@ class QueryFinding:
     query: str
     rule: str = "rule01"
     lean_theorem: str = ""
+    display_operator: str = "="
 
     def display_expression(self) -> str:
         if self.rule in ("rule01", "rule07"):
@@ -85,7 +86,7 @@ class QueryFinding:
         if self.rule == "rule05":
             return f"WHERE {self.outer_column} {self.inner_column}"
         if self.rule == "rule10":
-            return f"{self.outer_column} = {self.inner_column}"
+            return f"{self.outer_column} {self.display_operator} {self.inner_column}"
         if self.rule == "rule12":
             return f"AVG({self.outer_column})"
         return f"{self.outer_column} {self.inner_column}".strip()

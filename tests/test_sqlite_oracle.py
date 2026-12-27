@@ -304,5 +304,76 @@ class TestSqliteScorecardOracle(unittest.TestCase):
         self.assertEqual(run_db(ddl_empty, q_avg), [(None,)])
 
 
+    def test_sum_of_addition_vs_sum_plus_sum_with_nulls(self) -> None:
+        q_sum_add = "SELECT SUM(a + b) FROM t"
+        q_add_sums = "SELECT SUM(a) + SUM(b) FROM t"
+
+        # Nullable column: a + b is NULL when either operand is NULL, so SUM(a + b) skips the row
+        ddl_null = [
+            "CREATE TABLE t (a INT, b INT);",
+            "INSERT INTO t VALUES (1, 10), (2, NULL);",
+        ]
+        self.assertEqual(run_db(ddl_null, q_sum_add), [(11,)])
+        self.assertEqual(run_db(ddl_null, q_add_sums), [(13,)])
+
+        # Both columns NOT NULL: exact equivalence restored
+        ddl_nn = [
+            "CREATE TABLE t (a INT NOT NULL, b INT NOT NULL);",
+            "INSERT INTO t VALUES (1, 10), (2, 20), (3, 30);",
+        ]
+        self.assertEqual(run_db(ddl_nn, q_sum_add), [(66,)])
+        self.assertEqual(run_db(ddl_nn, q_add_sums), [(66,)])
+
+        # Empty table: both return NULL
+        ddl_empty = ["CREATE TABLE t (a INT NOT NULL, b INT NOT NULL);"]
+        self.assertEqual(run_db(ddl_empty, q_sum_add), [(None,)])
+        self.assertEqual(run_db(ddl_empty, q_add_sums), [(None,)])
+
+    def test_correlated_count_zero_vs_inner_and_left_join(self) -> None:
+        q_correlated = "SELECT d.id FROM d WHERE (SELECT COUNT(*) FROM e WHERE e.d_id = d.id) = 0 ORDER BY d.id"
+        q_inner_join = (
+            "SELECT d.id FROM d "
+            "JOIN (SELECT d_id, COUNT(*) AS n FROM e GROUP BY d_id) AS c ON c.d_id = d.id "
+            "WHERE c.n = 0 ORDER BY d.id"
+        )
+        q_left_join = (
+            "SELECT d.id FROM d "
+            "LEFT JOIN (SELECT d_id, COUNT(*) AS n FROM e GROUP BY d_id) AS c ON c.d_id = d.id "
+            "WHERE COALESCE(c.n, 0) = 0 ORDER BY d.id"
+        )
+
+        # Count bug: NOT NULL columns still lose unmatched rows under inner JOIN + GROUP BY
+        ddl = [
+            "CREATE TABLE d (id INT NOT NULL PRIMARY KEY);",
+            "INSERT INTO d VALUES (1), (2);",
+            "CREATE TABLE e (d_id INT NOT NULL);",
+            "INSERT INTO e VALUES (1);",
+        ]
+        self.assertEqual(run_db(ddl, q_correlated), [(2,)])
+        self.assertEqual(run_db(ddl, q_inner_join), [])
+        self.assertEqual(run_db(ddl, q_left_join), [(2,)])
+
+        # Empty child table: correlated subquery and LEFT JOIN return every parent row
+        ddl_empty_child = [
+            "CREATE TABLE d (id INT NOT NULL PRIMARY KEY);",
+            "INSERT INTO d VALUES (1), (2);",
+            "CREATE TABLE e (d_id INT NOT NULL);",
+        ]
+        self.assertEqual(run_db(ddl_empty_child, q_correlated), [(1,), (2,)])
+        self.assertEqual(run_db(ddl_empty_child, q_inner_join), [])
+        self.assertEqual(run_db(ddl_empty_child, q_left_join), [(1,), (2,)])
+
+        # Every parent row matched: all three return []
+        ddl_all_matched = [
+            "CREATE TABLE d (id INT NOT NULL PRIMARY KEY);",
+            "INSERT INTO d VALUES (1), (2);",
+            "CREATE TABLE e (d_id INT NOT NULL);",
+            "INSERT INTO e VALUES (1), (2), (2);",
+        ]
+        self.assertEqual(run_db(ddl_all_matched, q_correlated), [])
+        self.assertEqual(run_db(ddl_all_matched, q_inner_join), [])
+        self.assertEqual(run_db(ddl_all_matched, q_left_join), [])
+
+
 if __name__ == "__main__":
     unittest.main()
