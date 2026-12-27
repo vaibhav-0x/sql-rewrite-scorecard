@@ -374,7 +374,7 @@ def check_rule12_avg(
                         outer_column="NULL",
                         inner_column="",
                         allowed=False,
-                        reason="Blocked: AVG(NULL) skips NULL values while SUM(NULL) / COUNT(*) counts them.",
+                        reason="Blocked: AVG(NULL) operates on a literal NULL rather than a verified NOT NULL column.",
                         query=stmt_sql,
                         rule="rule12",
                         lean_theorem="rule12_unsound_nullable",
